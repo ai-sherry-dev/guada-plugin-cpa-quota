@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f2937"/>
+      <stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- ring track -->
+  <circle cx="64" cy="64" r="40" fill="none" stroke="#374151" stroke-width="10"/>
+  <!-- ring arc (≈72% remaining) -->
+  <circle cx="64" cy="64" r="40" fill="none" stroke="#22c55e" stroke-width="10"
+          stroke-linecap="round" stroke-dasharray="181 251" transform="rotate(-90 64 64)"/>
+  <text x="64" y="74" font-size="28" font-family="sans-serif" font-weight="700" fill="#ffffff" text-anchor="middle">72%</text>
+</svg>
