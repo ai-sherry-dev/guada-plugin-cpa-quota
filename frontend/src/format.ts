@@ -1,4 +1,4 @@
-import type { Level, QuotaError, QuotaRow } from './types';
+import type { Account, Level, QuotaError, QuotaRow } from './types';
 
 /** 后端只产出结构化事实；所有文案、时间格式都在这里按语言落地。 */
 
@@ -259,6 +259,24 @@ export function rowValueText(row: QuotaRow, lang: Lang): string {
   if (row.remainingPercent === null) return row.exhausted ? (lang.zh ? '耗尽' : 'empty') : '--';
   if (row.exhausted || row.remainingPercent <= 0) return '0%';
   return pctText(row.remainingPercent);
+}
+
+/** 账号紧迫度：0 耗尽 → 1 低额度 → 2 使用中且正常 → 3 正常闲置 → 4 禁用/不可用。排序与默认展开都按它。 */
+export function accountUrgency(account: Account, lowPct: number): 0 | 1 | 2 | 3 | 4 {
+  if (account.disabled || account.unavailable) return 4;
+  const tones = (account.grouped ?? []).flatMap((g) => g.rows.map((r) => rowTone(r, lowPct)));
+  if (tones.includes('bad')) return 0;
+  if (tones.includes('low')) return 1;
+  if (account.usage?.active) return 2;
+  return 3;
+}
+
+/** 账号最紧迫的一行：剩余最少的有数据窗口；没有就取第一行。 */
+export function worstRow(account: Account): QuotaRow | null {
+  const rows = (account.grouped ?? []).flatMap((g) => g.rows);
+  if (rows.length === 0) return null;
+  const withData = rows.filter((r) => r.remainingPercent !== null);
+  return withData.length > 0 ? withData.reduce((m, r) => ((r.remainingPercent ?? 100) < (m.remainingPercent ?? 100) ? r : m)) : rows[0];
 }
 
 export function overallHead(level: Level, remaining: number | null, lang: Lang): { text: string; percent: boolean } {

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { createApi, errorMessage } from './api';
-import { fmtNextRefresh, fmtRefreshAge, langOf, levelColor, overallHead } from './format';
+import { accountUrgency, fmtNextRefresh, fmtRefreshAge, langOf, levelColor, overallHead } from './format';
 import { useHostTheme } from './theme';
-import type { PluginState } from './types';
+import type { Account, PluginState } from './types';
 import QuotaBall from './components/QuotaBall.vue';
 import AccountCard from './components/AccountCard.vue';
 
@@ -150,20 +150,33 @@ function openSettings(): boolean {
 // ── 面板 / 小球几何 ──
 const panelEl = ref<HTMLElement | null>(null);
 const rootZ = ref<number | undefined>(undefined);
+const viewportW = ref(window.innerWidth);
+const viewportH = ref(window.innerHeight);
+/** 窄屏时面板不超出视口 */
+const panelW = computed(() => Math.max(200, Math.min(PANEL_W, viewportW.value - 16)));
 
 function clampBall() {
-  ui.bx = Math.max(8, Math.min(ui.bx, window.innerWidth - BALL_SIZE - 8));
-  ui.by = Math.max(8, Math.min(ui.by, window.innerHeight - BALL_SIZE - 8));
+  ui.bx = Math.max(8, Math.min(ui.bx, viewportW.value - BALL_SIZE - 8));
+  ui.by = Math.max(8, Math.min(ui.by, viewportH.value - BALL_SIZE - 8));
 }
 function clampPanel() {
+  const w = panelW.value;
   const h = panelEl.value?.offsetHeight ?? 400;
-  ui.px = Math.max(8, Math.min(ui.px, window.innerWidth - PANEL_W - 8));
-  ui.py = Math.max(8, Math.min(ui.py, window.innerHeight - Math.min(h, window.innerHeight - 16) - 8));
+  const maxH = viewportH.value - 16;
+  ui.px = Math.max(8, Math.min(ui.px, viewportW.value - w - 8));
+  ui.py = Math.max(8, Math.min(ui.py, viewportH.value - Math.min(h, maxH) - 8));
+  // 面板不能压住小球：横向有交叠且纵向盖到小球时，整体上移到小球之上（放得下才移）
+  const overlapsX = ui.px < ui.bx + BALL_SIZE && ui.px + w > ui.bx;
+  if (overlapsX && ui.py + h > ui.by - 8 && ui.by - 8 - h >= 8) ui.py = ui.by - 8 - h;
 }
-/** 默认贴着小球左侧展开；放不下就放右边。 */
+/** 默认贴着小球左侧展开；放不下就放右边；再放不下（窄屏）就放小球正上方。 */
 function placePanelNearBall() {
-  const left = ui.bx - PANEL_W - 10;
-  ui.px = left >= 8 ? left : Math.min(ui.bx + BALL_SIZE + 10, window.innerWidth - PANEL_W - 8);
+  const w = panelW.value;
+  const left = ui.bx - w - 10;
+  const right = ui.bx + BALL_SIZE + 10;
+  if (left >= 8) ui.px = left;
+  else if (right + w <= viewportW.value - 8) ui.px = right;
+  else ui.px = Math.max(8, Math.min(ui.bx + BALL_SIZE / 2 - w / 2, viewportW.value - w - 8));
   ui.py = ui.by;
   nextTick(clampPanel);
 }
@@ -203,6 +216,16 @@ function onBallUp() {
   window.removeEventListener('pointerup', onBallUp);
   if (!movedBall) togglePanel();
   saveUiSoon();
+}
+/** 键盘触发（Enter / 空格）的 click 没有 pointer 事件在前面，detail 为 0；鼠标点击的 detail ≥ 1，已在 onBallUp 处理过。 */
+function onBallClick(event: MouseEvent) {
+  if (event.detail === 0) togglePanel();
+}
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && ui.open) {
+    togglePanel(false);
+    event.stopPropagation();
+  }
 }
 
 function beginPanelDrag(event: PointerEvent) {
@@ -245,11 +268,13 @@ function bringRootToFront() {
 }
 
 function onResize() {
+  viewportW.value = window.innerWidth;
+  viewportH.value = window.innerHeight;
   clampBall();
   if (ui.open) clampPanel();
 }
 
-const panelStyle = computed(() => ({ left: `${ui.px}px`, top: `${ui.py}px`, width: `${PANEL_W}px` }));
+const panelStyle = computed(() => ({ left: `${ui.px}px`, top: `${ui.py}px`, width: `${panelW.value}px` }));
 const ballStyle = computed(() => ({ left: `${ui.bx}px`, top: `${ui.by}px` }));
 /** 绿/黄/红态给小球外圈一层同色柔光；灰态不加。 */
 const ballGlow = computed(() => {
@@ -264,24 +289,55 @@ function toggleInstance(key: string) {
   collapsed[key] = collapsed[key] === false ? true : false;
 }
 
+/**
+ * 账号排序与展开：按紧迫度（耗尽 → 低额度 → 使用中 → 正常闲置 → 禁用）排序；
+ * 默认展开耗尽 / 低额度 / 使用中的账号，正常闲置的折叠成一行。用户点过就以用户为准。
+ */
+const accOpen = reactive<Record<string, boolean | undefined>>({});
+const accKey = (inst: PluginState['instances'][number], a: Account) => `${inst.key}\u0000${a.authIndex || a.name}`;
+function sortedAccounts(inst: PluginState['instances'][number]): Account[] {
+  const lowPct = settings.value.lowPct;
+  return (inst.quota?.accounts ?? [])
+    .map((a, i) => ({ a, i, u: accountUrgency(a, lowPct) }))
+    .sort((x, y) => x.u - y.u || x.i - y.i)
+    .map((x) => x.a);
+}
+function isAccExpanded(inst: PluginState['instances'][number], a: Account) {
+  const k = accKey(inst, a);
+  return accOpen[k] ?? accountUrgency(a, settings.value.lowPct) <= 2;
+}
+function toggleAccount(inst: PluginState['instances'][number], a: Account) {
+  accOpen[accKey(inst, a)] = !isAccExpanded(inst, a);
+}
+
 function hostOf(raw: string): string {
   const s = String(raw || '').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
   const slash = s.indexOf('/');
   return slash === -1 ? s : s.slice(0, slash);
 }
 
-/** 实例行的状态徽章：可用 N 账号 / 密钥无效 / 未配置密钥 / 出错。 */
+/** 实例徽章跟随实例级别：可用 / 额度偏低 / 已耗尽 / 出错 / 待配置密钥。 */
 function instanceBadge(inst: PluginState['instances'][number]): { tone: string; text: string } {
   const zh = lang.value.zh;
   const q = inst.quota;
-  if (q?.state === 'ok') return { tone: 'ok', text: zh ? `可用 · ${q.accounts.length} 个账号` : `ok · ${q.accounts.length} account(s)` };
+  const n = q?.state === 'ok' ? q.accounts.length : 0;
+  const count = n > 0 ? ` · ${zh ? `${n} 个账号` : `${n} account(s)`}` : '';
   if (q?.state === 'error') {
     if (q.error?.status === 401) return { tone: 'bad', text: zh ? '密钥无效' : 'invalid key' };
     if (q.error?.status === 403) return { tone: 'bad', text: zh ? 'IP 被封禁' : 'IP banned' };
     return { tone: 'bad', text: zh ? '刷新出错' : 'error' };
   }
   if (!inst.hasKey) return { tone: '', text: zh ? '待配置密钥' : 'no key' };
-  return { tone: '', text: zh ? '加载中' : 'loading' };
+  switch (inst.level.level) {
+    case 'exhausted':
+      return { tone: 'bad', text: (zh ? '已耗尽' : 'exhausted') + count };
+    case 'low':
+      return { tone: 'warn', text: (zh ? '额度偏低' : 'running low') + count };
+    case 'ok':
+      return { tone: 'ok', text: (zh ? '可用' : 'available') + count };
+    default:
+      return { tone: '', text: (zh ? '加载中' : 'loading') + count };
+  }
 }
 
 let pollTimer = 0;
@@ -297,6 +353,7 @@ onMounted(() => {
     now.value = Date.now();
   }, 1000);
   window.addEventListener('resize', onResize);
+  window.addEventListener('keydown', onKeydown);
   if (hasTitlebarIcon) {
     try {
       disposeTitlebar = props.host.registerTitlebarAction(PLUGIN_ID, () => togglePanel(true)) || null;
@@ -313,6 +370,7 @@ onUnmounted(() => {
   resizeObserver?.disconnect();
   resizeObserver = null;
   window.removeEventListener('resize', onResize);
+  window.removeEventListener('keydown', onKeydown);
   window.removeEventListener('pointermove', onBallMove);
   window.removeEventListener('pointerup', onBallUp);
   window.removeEventListener('pointermove', onPanelMove);
@@ -328,7 +386,7 @@ onUnmounted(() => {
 
 <template>
   <div class="gdcpa-root" :class="{ 'is-dark': isDark }" :style="{ zIndex: rootZ || undefined }">
-    <button class="gdcpa-ball" type="button" :style="{ ...ballStyle, boxShadow: ballGlow }" :title="ballTitle" :aria-label="ballTitle" @pointerdown="beginBallDrag">
+    <button class="gdcpa-ball" type="button" :style="{ ...ballStyle, boxShadow: ballGlow }" :title="ballTitle" :aria-label="ballTitle" :aria-expanded="ui.open" @pointerdown="beginBallDrag" @click="onBallClick">
       <QuotaBall :level="overall.level" :remaining="overall.remaining" />
     </button>
 
@@ -378,7 +436,7 @@ onUnmounted(() => {
               <span v-if="inst.quota.stale" class="muted"> · {{ lang.t('以下为上次成功数据', 'showing last good data') }}</span>
             </div>
             <div v-if="inst.quota?.state === 'ok' && inst.quota.accounts.length === 0" class="gdcpa-empty small">{{ lang.t('该实例没有账号（auth-files 为空）', 'No auth files on this instance') }}</div>
-            <AccountCard v-for="account in inst.quota?.accounts ?? []" :key="account.authIndex || account.name" :account="account" :lang="lang" :now="now" :low-pct="settings.lowPct" />
+            <AccountCard v-for="account in sortedAccounts(inst)" :key="account.authIndex || account.name" :account="account" :lang="lang" :now="now" :low-pct="settings.lowPct" :collapsed="!isAccExpanded(inst, account)" @toggle="toggleAccount(inst, account)" />
             <div v-if="inst.quota?.usageStatsEnabled === false" class="gdcpa-inline muted">
               <span>{{ lang.t('用量统计未开启，「使用中」识别不可用', 'Usage statistics off; "in use" detection unavailable') }}</span>
               <button type="button" class="gdcpa-btn small" @click="openSettings">{{ lang.t('去开启', 'Enable') }}</button>

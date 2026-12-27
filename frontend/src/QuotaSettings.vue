@@ -40,9 +40,11 @@ function flash(text: string) {
 }
 
 function applyState(next: PluginState) {
+  // 轮询不能覆盖用户正在编辑、尚未保存的阈值：有未保存改动时只更新快照，不动表单
+  const unsaved = dirty.value;
   state.value = next;
   now.value = Date.now();
-  Object.assign(form, next.settings);
+  if (!unsaved) Object.assign(form, next.settings);
   error.value = '';
 }
 
@@ -78,17 +80,16 @@ async function discoverFromHost(force = false) {
 
 // ── 阈值 ──
 const form = reactive({ refreshMinutes: 10, usageWindowMinutes: 1440, lowPct: 60 });
-watch(
-  () => state.value?.settings,
-  (s) => {
-    if (s) Object.assign(form, s);
-  },
-  { immediate: true },
-);
 const dirty = computed(() => {
   const s = state.value?.settings;
   return !!s && (Number(form.refreshMinutes) !== s.refreshMinutes || Number(form.usageWindowMinutes) !== s.usageWindowMinutes || Number(form.lowPct) !== s.lowPct);
 });
+
+/** 保存成功后把表单对齐到服务端实际生效（可能被夹取过）的值。 */
+async function saveSettings() {
+  const ok = await run(async () => applyState(await api.updateSettings({ refreshMinutes: Number(form.refreshMinutes), usageWindowMinutes: Number(form.usageWindowMinutes), lowPct: Number(form.lowPct) })), lang.value.t('设置已保存', 'Settings saved'));
+  if (ok && state.value) Object.assign(form, state.value.settings);
+}
 
 // ── 实例 ──
 const keys = reactive<Record<string, string>>({});
@@ -222,7 +223,7 @@ onUnmounted(() => {
         </label>
       </div>
       <div class="gdcpa-card-ft">
-        <button type="button" class="gdcpa-btn primary" :disabled="!dirty || busy" @click="run(async () => applyState(await api.updateSettings({ refreshMinutes: Number(form.refreshMinutes), usageWindowMinutes: Number(form.usageWindowMinutes), lowPct: Number(form.lowPct) })), lang.t('设置已保存', 'Settings saved'))">{{ lang.t('保存设置', 'Save settings') }}</button>
+        <button type="button" class="gdcpa-btn primary" :disabled="!dirty || busy" @click="saveSettings">{{ lang.t('保存设置', 'Save settings') }}</button>
         <button type="button" class="gdcpa-btn" :disabled="busy || !!state?.refreshing" @click="run(async () => applyState(await api.refresh()), lang.t('已刷新', 'Refreshed'))">{{ state?.refreshing ? lang.t('刷新中…', 'Refreshing…') : lang.t('立即刷新额度', 'Refresh quota now') }}</button>
       </div>
     </section>
