@@ -186,9 +186,9 @@ onUnmounted(() => {
         <p>{{ lang.t('监控 CliProxyAPI 各账号的剩余额度。右下角悬浮球常驻显示最紧迫窗口的剩余比例；实例、密钥与自动发现在这里管理。', 'Monitors remaining quota across CliProxyAPI accounts. The floating ball shows the tightest window; manage instances, keys and discovery here.') }}</p>
       </div>
       <div class="gdcpa-page-kpis">
-        <div class="gdcpa-kpi">
+        <div class="gdcpa-kpi" :title="lang.t('已剔除被耗尽窗口卡住的账号；耗尽账号数见右侧面板', 'Accounts blocked by an exhausted window are excluded')">
           <span class="gdcpa-kpi-v" :style="{ color: levelColor(overall.level) }">{{ overall.remaining === null ? '–' : `${Math.round(overall.remaining)}%` }}</span>
-          <span class="gdcpa-kpi-l">{{ lang.t('最紧迫窗口', 'tightest window') }}</span>
+          <span class="gdcpa-kpi-l">{{ lang.t('剩余（可用账号）', 'remaining (usable)') }}{{ overall.blocked ? ` · ${lang.t(`${overall.blocked} 耗尽`, `${overall.blocked} exhausted`)}` : '' }}</span>
         </div>
         <div class="gdcpa-kpi"><span class="gdcpa-kpi-v">{{ overall.accounts }}</span><span class="gdcpa-kpi-l">{{ lang.t('账号', 'accounts') }}</span></div>
         <div class="gdcpa-kpi"><span class="gdcpa-kpi-v">{{ instances.filter((i) => i.hasKey).length }}</span><span class="gdcpa-kpi-l">{{ lang.t('监控中实例', 'instances') }}</span></div>

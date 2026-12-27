@@ -77,7 +77,10 @@ const refreshing = ref(false);
 const loadError = ref('');
 const now = ref(Date.now());
 
-const overall = computed(() => state.value?.overall ?? { level: 'none' as const, remaining: null, accounts: 0, attention: 0 });
+const overall = computed(() => state.value?.overall ?? { level: 'none' as const, remaining: null, accounts: 0, attention: 0, blocked: 0 });
+/** 被耗尽窗口卡住的账号数：头部/悬浮球用红色提示它们，但剩余比例只按还能用的账号算 */
+const blocked = computed(() => Number(overall.value.blocked) || 0);
+const blockedText = computed(() => (blocked.value > 0 ? lang.value.t(`${blocked.value} 个账号耗尽`, `${blocked.value} exhausted`) : ''));
 const overallColor = computed(() => levelColor(overall.value.level));
 const head = computed(() => overallHead(overall.value.level, overall.value.remaining, lang.value));
 const instances = computed(() => state.value?.instances ?? []);
@@ -85,7 +88,7 @@ const settings = computed(() => state.value?.settings ?? { refreshMinutes: 10, u
 
 const ballTitle = computed(() => {
   const o = overall.value;
-  const body = instances.value.length === 0 ? lang.value.t('尚未发现 CliProxyAPI 实例', 'No CliProxyAPI instance yet') : `${head.value.text}${head.value.percent ? '%' : ''} · ${o.accounts} ${lang.value.t('个账号', 'accounts')}`;
+  const body = instances.value.length === 0 ? lang.value.t('尚未发现 CliProxyAPI 实例', 'No CliProxyAPI instance yet') : `${head.value.text}${head.value.percent ? '%' : ''} · ${o.accounts} ${lang.value.t('个账号', 'accounts')}${blockedText.value ? ` · ${blockedText.value}` : ''}`;
   return `${lang.value.t('CPA 额度', 'CPA quota')}\n${body}`;
 });
 
@@ -321,7 +324,7 @@ function instanceBadge(inst: PluginState['instances'][number]): { tone: string; 
   const zh = lang.value.zh;
   const q = inst.quota;
   const n = q?.state === 'ok' ? q.accounts.length : 0;
-  const count = n > 0 ? ` · ${zh ? `${n} 个账号` : `${n} account(s)`}` : '';
+  const count = n > 0 ? ` · ${n} ${zh ? '账号' : 'accts'}` : '';
   if (q?.state === 'error') {
     if (q.error?.status === 401) return { tone: 'bad', text: zh ? '密钥无效' : 'invalid key' };
     if (q.error?.status === 403) return { tone: 'bad', text: zh ? 'IP 被封禁' : 'IP banned' };
@@ -388,11 +391,13 @@ onUnmounted(() => {
   <div class="gdcpa-root" :class="{ 'is-dark': isDark }" :style="{ zIndex: rootZ || undefined }">
     <button class="gdcpa-ball" type="button" :style="{ ...ballStyle, boxShadow: ballGlow }" :title="ballTitle" :aria-label="ballTitle" :aria-expanded="ui.open" @pointerdown="beginBallDrag" @click="onBallClick">
       <QuotaBall :level="overall.level" :remaining="overall.remaining" />
+      <i v-if="blocked > 0" class="gdcpa-ball-dot" :title="blockedText" />
     </button>
 
     <section v-if="ui.open" ref="panelEl" class="gdcpa-window" :style="panelStyle" role="dialog" aria-label="CPA quota">
       <header class="gdcpa-hd" @pointerdown="beginPanelDrag">
         <div class="gdcpa-hd-title"><i :style="{ background: overallColor, boxShadow: `0 0 10px ${overallColor}` }" />{{ lang.t('CPA 额度', 'CPA quota') }}</div>
+        <span v-if="blocked > 0" class="gdcpa-chip bad gdcpa-hd-blocked" :title="lang.t('这些账号的某个额度窗口已耗尽，已从剩余比例中剔除', 'These accounts have an exhausted window and are excluded from the remaining figure')">{{ blockedText }}</span>
         <div class="gdcpa-hd-pct" :class="{ txt: !head.percent }" :style="{ color: overallColor }">{{ head.text }}<small v-if="head.percent">%</small></div>
         <div class="gdcpa-hd-acts">
           <button type="button" class="gdcpa-hbtn" :disabled="refreshing" :title="lang.t('立即刷新', 'Refresh now')" @click="refreshNow">
@@ -422,6 +427,7 @@ onUnmounted(() => {
             <b :title="inst.baseURL">{{ hostOf(inst.baseURL) }}</b>
             <span v-if="inst.provider?.name || inst.provider?.id" class="gdcpa-chip">{{ inst.provider.name || inst.provider.id }}</span>
             <span class="gdcpa-chip" :class="instanceBadge(inst).tone">{{ instanceBadge(inst).text }}</span>
+            <span v-if="(inst.level.blocked || 0) > 0" class="gdcpa-chip bad" :title="lang.t('被耗尽窗口卡住的账号数', 'accounts blocked by an exhausted window')">{{ lang.t(`${inst.level.blocked} 耗尽`, `${inst.level.blocked} exhausted`) }}</span>
             <span class="cnt">{{ lang.t(`近24h ${inst.usage.count24h} 次`, `24h ${inst.usage.count24h} req`) }}</span>
             <i class="gdcpa-caret" :class="{ closed: collapsed[inst.key] === false }" />
           </header>

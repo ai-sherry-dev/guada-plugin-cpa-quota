@@ -73,6 +73,9 @@
 .gdcpa-ball:hover { transform: translateY(-1px); }
 .gdcpa-ball:active { cursor: grabbing; transform: none; }
 .gdcpa-ball.idle { box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18); }
+/* 有账号被耗尽窗口卡住时，小球右上角一颗红点（剩余比例仍按能用的账号算） */
+.gdcpa-ball-dot { position: absolute; top: -2px; right: -2px; width: 11px; height: 11px; border-radius: 50%; background: var(--g-bad); border: 2px solid var(--g-bg); box-shadow: 0 0 8px color-mix(in srgb, var(--g-bad) 50%, transparent); }
+.gdcpa-hd-blocked { flex: none; }
 .gdcpa-ring { width: 38px; height: 38px; display: block; position: relative; }
 .gdcpa-ring-track { fill: none; stroke: var(--g-track); stroke-width: 3.5; }
 .gdcpa-ring-arc { fill: none; stroke-width: 3.5; stroke-linecap: round; transition: stroke-dasharray 0.4s ease, stroke 0.3s; }
@@ -119,7 +122,8 @@
 
 /* 实例分节（账号视图）。标题吸顶：面板内滚动时保住"这是哪个实例"的上下文 */
 .gdcpa-isec { padding-bottom: 6px; }
-.gdcpa-isec-h { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0 -14px 0 -16px; padding: 6px 14px 7px 16px; font-size: 11px; color: var(--g-fg3); font-weight: 600; letter-spacing: 0.3px; cursor: pointer; user-select: none; background: var(--g-sticky); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); }
+.gdcpa-isec-h { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 -14px 0 -16px; padding: 6px 14px 7px 16px; font-size: 11px; color: var(--g-fg3); font-weight: 600; letter-spacing: 0.3px; cursor: pointer; user-select: none; background: var(--g-sticky); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4); }
+.gdcpa-isec-h > b { flex: 0 1 auto; }
 .gdcpa-isec-h b { color: var(--g-fg); font-weight: 600; font-size: 12.5px; letter-spacing: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gdcpa-isec-h .cnt { margin-left: auto; font-weight: 500; white-space: nowrap; }
 .gdcpa-caret { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; opacity: 0.6; flex: none; transition: transform 0.15s; }

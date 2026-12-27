@@ -286,6 +286,9 @@ export function overallHead(level: Level, remaining: number | null, lang: Lang):
       return { text: '!', percent: false };
     case 'exhausted':
       return { text: '0', percent: true };
+    case 'low':
+      // 有账号耗尽、其余账号额度未知：不给假数字
+      return { text: lang.zh ? '额度偏低' : 'running low', percent: false };
     case 'nokey':
       return { text: lang.zh ? '待配置' : 'no key', percent: false };
     case 'none':

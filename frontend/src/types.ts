@@ -76,7 +76,8 @@ export interface InstanceState {
   manual: boolean;
   provider: { id: string; name: string } | null;
   verdict: 'cpa' | 'no' | 'unknown' | 'unreachable' | null;
-  level: { level: Level; remaining: number | null };
+  /** level.remaining = 还能用多少（已剔除耗尽账号）；blocked = 被耗尽窗口卡住的账号数 */
+  level: { level: Level; remaining: number | null; blocked?: number };
   usage: { count24h: number };
   quota: InstanceQuota | null;
 }
@@ -100,7 +101,7 @@ export interface PluginState {
   settings: { refreshMinutes: number; usageWindowMinutes: number; lowPct: number };
   instances: InstanceState[];
   ignored: IgnoredInstance[];
-  overall: { level: Level; remaining: number | null; accounts: number; attention: number };
+  overall: { level: Level; remaining: number | null; accounts: number; attention: number; blocked?: number };
   providers: ProviderVerdict[];
   refreshing: boolean;
   probing: boolean;

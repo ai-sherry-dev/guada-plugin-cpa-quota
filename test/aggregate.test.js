@@ -10,26 +10,53 @@ const row = (id, windowType, remainingPercent, extra = {}) => P.windowRow({ id, 
 const account = (name, provider, windows, extra = {}) => ({ name, provider, windows, disabled: false, unavailable: false, modelList: null, ...extra });
 
 test('levelFor：未加载 / 无密钥 / 错误 / 保守最小值 / 耗尽 / 低额度', () => {
-	assert.deepEqual(G.levelFor(undefined, ''), { level: 'pending', remaining: null });
-	assert.deepEqual(G.levelFor({ state: 'nokey' }, ''), { level: 'nokey', remaining: null });
-	assert.deepEqual(G.levelFor({ state: 'error' }, ''), { level: 'error', remaining: null });
+	assert.deepEqual(G.levelFor(undefined, ''), { level: 'pending', remaining: null, blocked: 0 });
+	assert.deepEqual(G.levelFor({ state: 'nokey' }, ''), { level: 'nokey', remaining: null, blocked: 0 });
+	assert.deepEqual(G.levelFor({ state: 'error' }, ''), { level: 'error', remaining: null, blocked: 0 });
 
 	const ok = { state: 'ok', accounts: [account('a', 'codex', [row('5h', '5h', 57.5), row('7d', '7d', 18.8)]), account('b', 'claude', [row('5h', '5h', 75), row('7d', '7d', 57)])] };
 	// 优先最短窗口（5h），在该窗口内跨账号取最小
-	assert.deepEqual(G.levelFor(ok, '', '', null, 20), { level: 'ok', remaining: 57.5 });
+	assert.deepEqual(G.levelFor(ok, '', '', null, 20), { level: 'ok', remaining: 57.5, blocked: 0 });
 	// 默认阈值 60：57.5 已跌破 → 黄
 	assert.equal(G.LOW_PCT, 60);
-	assert.deepEqual(G.levelFor(ok, ''), { level: 'low', remaining: 57.5 });
+	assert.deepEqual(G.levelFor(ok, ''), { level: 'low', remaining: 57.5, blocked: 0 });
 
+	// 唯一账号耗尽 → 没有能用的账号 → 0%，并报出 1 个被卡住的账号
 	const exhausted = { state: 'ok', accounts: [account('a', 'codex', [row('5h', '5h', 0, { exhausted: true })])] };
-	assert.deepEqual(G.levelFor(exhausted, ''), { level: 'exhausted', remaining: 0 });
+	assert.deepEqual(G.levelFor(exhausted, ''), { level: 'exhausted', remaining: 0, blocked: 1 });
 
 	const low = { state: 'ok', accounts: [account('a', 'kimi', [row('7d', '7d', 12)])] };
-	assert.deepEqual(G.levelFor(low, ''), { level: 'low', remaining: 12 });
+	assert.deepEqual(G.levelFor(low, ''), { level: 'low', remaining: 12, blocked: 0 });
 
 	// 全部禁用且无窗口 → pending；有可用账号但无额度行 → ok
 	assert.equal(G.levelFor({ state: 'ok', accounts: [account('a', 'qwen', [], { disabled: true })] }, '').level, 'pending');
 	assert.equal(G.levelFor({ state: 'ok', accounts: [account('a', 'qwen', [])] }, '').level, 'ok');
+});
+
+test('levelFor 剔除已耗尽账号：头部回答"还能用多少"，不被单个耗尽窗口钉死在 0%', () => {
+	// 真实场景：zhen 的 5h 窗口 0%（周窗口 84%），aih 只有周窗口 33%
+	const real = {
+		state: 'ok',
+		accounts: [account('zhen', 'codex', [row('5h', '5h', 0), row('7d', '7d', 84)]), account('aih', 'codex', [row('7d', '7d', 33)])],
+	};
+	// 不带账本：zhen 任一窗口耗尽即整账号卡住 → 只剩 aih 的周窗口 33%
+	assert.deepEqual(G.levelFor(real, ''), { level: 'low', remaining: 33, blocked: 1 });
+
+	// 使用中账号全部耗尽时退回到其它能用的账号
+	const usage = { activeNames: new Set(['zhen']), lastByAccount: new Map([['zhen', 100]]) };
+	assert.deepEqual(G.levelFor(real, '', '', usage), { level: 'low', remaining: 33, blocked: 1 });
+
+	// 全部耗尽才是 0%
+	const all = { state: 'ok', accounts: [account('a', 'codex', [row('5h', '5h', 0)]), account('b', 'codex', [row('5h', '5h', 0), row('7d', '7d', 0)])] };
+	assert.deepEqual(G.levelFor(all, ''), { level: 'exhausted', remaining: 0, blocked: 2 });
+
+	// 禁用的耗尽账号不算"卡住"（本来就不参与）
+	const disabled = { state: 'ok', accounts: [account('x', 'codex', [row('5h', '5h', 0)], { disabled: true }), account('y', 'codex', [row('5h', '5h', 70)])] };
+	assert.deepEqual(G.levelFor(disabled, ''), { level: 'ok', remaining: 70, blocked: 0 });
+
+	// 能用的账号没有额度行、但有账号耗尽：不能报 pending，按低额度提示
+	const noRows = { state: 'ok', accounts: [account('a', 'qwen', []), account('b', 'codex', [row('5h', '5h', 0)])] };
+	assert.deepEqual(G.levelFor(noRows, ''), { level: 'low', remaining: null, blocked: 1 });
 });
 
 test('levelFor 的「使用中」层：有账本活跃账号时只看活跃账号', () => {
@@ -39,10 +66,10 @@ test('levelFor 的「使用中」层：有账本活跃账号时只看活跃账�
 		accounts: [account('busy', 'codex', [row('5h', '5h', 90)]), account('idle', 'codex', [row('5h', '5h', 10)])],
 	};
 	// 不带模型、不带账本：聚合全部账号 → 取保守最小 10%
-	assert.deepEqual(G.levelFor(state, ''), { level: 'low', remaining: 10 });
+	assert.deepEqual(G.levelFor(state, ''), { level: 'low', remaining: 10, blocked: 0 });
 	// 账本说只有 busy 在服务：悬浮球反映的是真正在用的账号
 	const usage = { activeNames: new Set(['busy']), lastByAccount: new Map([['busy', 100]]) };
-	assert.deepEqual(G.levelFor(state, '', '', usage), { level: 'ok', remaining: 90 });
+	assert.deepEqual(G.levelFor(state, '', '', usage), { level: 'ok', remaining: 90, blocked: 0 });
 });
 
 test('accountsForModelDetailed 三层匹配：活跃 → 注册表精确 → 厂商族', () => {
@@ -103,15 +130,17 @@ test('modelSpecificWindows / relevantWindows 的模型与前缀过滤', () => {
 });
 
 test('overallLevel：跨实例取保守最小值，全部出错才 error', () => {
-	assert.deepEqual(G.overallLevel([]), { level: 'none', remaining: null, accounts: 0, attention: 0 });
+	assert.deepEqual(G.overallLevel([]), { level: 'none', remaining: null, accounts: 0, attention: 0, blocked: 0 });
 	// 这组用例显式传阈值 20，测的是聚合逻辑本身；默认阈值另断言
-	const ok = (remaining, extra = {}) => ({ quota: { state: 'ok', accounts: [{}, {}] }, level: { level: remaining < 20 ? 'low' : 'ok', remaining, ...extra } });
+	const ok = (remaining, extra = {}) => ({ quota: { state: 'ok', accounts: [{}, {}] }, level: { level: remaining < 20 ? 'low' : 'ok', remaining, blocked: 0, ...extra } });
 	const overall = (list) => G.overallLevel(list, 20);
 	const mixed = overall([ok(60), ok(35), { quota: { state: 'nokey' } }, { quota: null }]);
-	assert.deepEqual(mixed, { level: 'ok', remaining: 35, accounts: 4, attention: 0 });
+	assert.deepEqual(mixed, { level: 'ok', remaining: 35, accounts: 4, attention: 0, blocked: 0 });
+	// 有耗尽账号但整体仍有额度：不拉低剩余，但计入 blocked 与 attention
+	assert.deepEqual(overall([ok(70), ok(50, { blocked: 2 })]), { level: 'ok', remaining: 50, accounts: 4, attention: 1, blocked: 2 });
 	// 默认阈值 60：最小剩余 35 跌破 → 黄。实例级别也按同一阈值算（与 service 一致），所以计入 attention
-	const ok60 = (remaining) => ({ quota: { state: 'ok', accounts: [{}, {}] }, level: { level: remaining < 60 ? 'low' : 'ok', remaining } });
-	assert.deepEqual(G.overallLevel([ok60(60), ok60(35)]), { level: 'low', remaining: 35, accounts: 4, attention: 1 });
+	const ok60 = (remaining) => ({ quota: { state: 'ok', accounts: [{}, {}] }, level: { level: remaining < 60 ? 'low' : 'ok', remaining, blocked: 0 } });
+	assert.deepEqual(G.overallLevel([ok60(60), ok60(35)]), { level: 'low', remaining: 35, accounts: 4, attention: 1, blocked: 0 });
 	const withLow = overall([ok(60), ok(10)]);
 	assert.equal(withLow.level, 'low');
 	assert.equal(withLow.attention, 1);
