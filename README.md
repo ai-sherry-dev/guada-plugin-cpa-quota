@@ -1,3 +1,6 @@
+> **已停更（2026-12-28）**：本插件的能力已合并进 [余额聚合监控（gateway-wallet）](https://github.com/ai-sherry-dev/guada-plugin-gateway-wallet)，
+> 余额与 CPA 额度共用一套悬浮窗（每个实例一个小球）。仓库保留供参考，不再更新。
+
 # CPA 额度监控（cpa-quota）
 
 GuaDa 的 [CliProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）额度悬浮窗：
