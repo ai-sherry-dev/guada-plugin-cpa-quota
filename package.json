@@ -1,6 +1,6 @@
 {
   "name": "guada-plugin-cpa-quota",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "GuaDa CliProxyAPI 额度监控悬浮窗插件",
   "main": "index.js",

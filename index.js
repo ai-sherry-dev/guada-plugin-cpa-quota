@@ -28,7 +28,7 @@ class CpaQuotaPlugin {
 		this.manifest = {
 			id: PLUGIN_ID,
 			name: 'CPA 额度监控',
-			version: '0.4.1',
+			version: '0.4.2',
 			description: 'CliProxyAPI 额度悬浮窗：常驻小球显示剩余额度，展开查看各账号的额度窗口、套餐与近期用量',
 			category: 'user',
 			apiVersion: 4,
